@@ -45,22 +45,22 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-body { display: flex; align-items: center; justify-content: center; }
-/* On tall phones the play area stops at 1.5 times its width, centered, so the track is not stretched out. */
-#stage { position: relative; width: 100%; height: 100%; max-height: 150vw; }
+body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* The 320x50 ad bar sits at the top, away from the thumbs. The play area fills the rest and stops at 1.5 times its width on tall phones; the two are centered together. */
+#adbar { flex: none; width: 320px; max-width: 100%; height: 50px; margin: 4px 0; overflow: hidden; }
+#stage { position: relative; width: 100%; height: 100%; flex: 0 1 auto; min-height: 0; max-height: 150vw; }
 canvas { display: block; width: 100%; height: 100%; }
 .overlay {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 8px; padding: 12px 12px 0; box-sizing: border-box;
+  gap: 8px; padding: 12px; box-sizing: border-box;
   text-align: center; background: var(--veil);
 }
 .overlay[hidden] { display: none !important; }
-/* Home and result screens: the content scrolls if it is tall, the 320x50 banner stays at the bottom, and the 300x250 ad sits at the end of the content. None of this exists while playing. */
+/* Home and result screens: the content scrolls if it is tall, and the 300x250 ad sits at the end of the content. None of this exists while playing. */
 .ovbody { flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 12px 0; box-sizing: border-box; }
 .ovbody > :first-child { margin-top: auto; }
 .ovbody > :last-child { margin-bottom: auto; }
-.adslot { flex: none; width: 320px; max-width: 100%; height: 50px; margin: 6px auto 10px; overflow: hidden; }
 .adrect { flex: none; width: 300px; max-width: 100%; height: 250px; overflow: hidden; }
 .overlay h1, .overlay h2 {
   margin: 0; font-family: var(--display); font-weight: 400;
@@ -92,6 +92,9 @@ button {
 button:disabled { opacity: 0.4; cursor: default; }
 button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 #imgView { background: var(--bg); }
+#shotMsg { white-space: pre-line; }
+.xlink { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 28px; border-radius: 999px; background: var(--b2); color: #1a1020; font-weight: 700; text-decoration: none; }
+.xlink:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 #shotImg { display: block; max-width: min(72vw, 320px); max-height: 58%; width: auto; height: auto; border-radius: 12px; border: 2px solid var(--rail-line); -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
 #snd {
   position: absolute; top: 10px; right: 0; z-index: 2;
@@ -105,6 +108,11 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 </style>
 </head>
 <body>
+<div id="adbar">
+  <!--  ad tags Size: 320x50 ZoneId:90075137-->
+  <script type="text/javascript" src="https://js.waqool.com/t/075/137/a90075137.js"></script>
+</div>
+
 <div id="stage">
   <canvas id="cv" aria-label="ツインレーンのゲーム画面"></canvas>
   <button id="snd" type="button" aria-label="効果音のオンとオフ">♪</button>
@@ -124,10 +132,6 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
       <script type="text/javascript" src="https://js.waqool.com/t/075/223/a90075223.js"></script>
     </div>
     </div>
-    <div class="adslot">
-      <!--  ad tags Size: 320x50 ZoneId:90075137-->
-      <script type="text/javascript" src="https://js.waqool.com/t/075/137/a90075137.js"></script>
-    </div>
   </section>
   <section id="result" class="overlay" aria-label="結果" hidden>
     <div class="ovbody">
@@ -140,6 +144,7 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
     </dl>
     <div class="actions">
       <button id="retry" type="button">もう一度</button>
+      <button id="shareX" type="button" class="ghost">Xで共有</button>
       <button id="saveImg" type="button" class="ghost">画像で保存</button>
       <button id="toHome" type="button" class="ghost">ホームへ</button>
     </div>
@@ -148,14 +153,11 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
       <script type="text/javascript" src="https://js.waqool.com/t/075/223/a90075223.js"></script>
     </div>
     </div>
-    <div class="adslot">
-      <!--  ad tags Size: 320x50 ZoneId:90075137-->
-      <script type="text/javascript" src="https://js.waqool.com/t/075/137/a90075137.js"></script>
-    </div>
   </section>
   <section id="imgView" class="overlay" aria-label="結果画像" hidden>
     <img id="shotImg" alt="ゲーム結果の画像">
-    <p>画像を長押しして保存してください。<br>(PCは右クリック)</p>
+    <p id="shotMsg"></p>
+    <a id="xLink" class="xlink" href="https://x.com/intent/post" target="_blank" rel="noopener">Xの投稿画面を開く</a>
     <button id="closeImg" type="button" class="ghost">閉じる</button>
   </section>
 </div>
@@ -173,6 +175,7 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
   var imgView = document.getElementById('imgView');
   var saveBtn = document.getElementById('saveImg');
   var closeImgBtn = document.getElementById('closeImg');
+  var shareBtn = document.getElementById('shareX');
   var sndBtn = document.getElementById('snd');
 
   var cs = getComputedStyle(document.documentElement);
@@ -440,19 +443,63 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
     g.fillText(new Date().toLocaleDateString('ja-JP'), cw / 2, ch - 24);
     return c;
   }
-  function openShot() {
-    if (!lastResult) return;
-    var ready = (document.fonts && document.fonts.load)
+  var SHARE_URL = 'https://makahikichance.github.io/twinlane-game/';
+  var SHARE_TAG = '#ツインレーン';
+  var SAVE_MSG = '画像を長押しして保存してください。\n(PCは右クリック)';
+  function shareText() {
+    return 'ツインレーンでスコア ' + lastResult.score.toLocaleString('ja-JP') + ' を出した!\n' + SHARE_TAG + '\n' + SHARE_URL;
+  }
+  function cardReady() {
+    return (document.fonts && document.fonts.load)
       ? document.fonts.load('400 40px "Dela Gothic One"').catch(function () {})
       : Promise.resolve();
-    ready.then(function () {
-      var url;
-      try { url = drawCard().toDataURL('image/png'); } catch (e) { return; }
-      document.getElementById('shotImg').src = url;
-      imgView.hidden = false;
+  }
+  function showShot(canvas, msg) {
+    var url;
+    try { url = canvas.toDataURL('image/png'); } catch (e) { return; }
+    document.getElementById('shotImg').src = url;
+    document.getElementById('shotMsg').textContent = msg;
+    document.getElementById('xLink').href = 'https://x.com/intent/post?text=' + encodeURIComponent(shareText());
+    imgView.hidden = false;
+  }
+  function openShot() {
+    if (!lastResult) return;
+    cardReady().then(function () { showShot(drawCard(), SAVE_MSG); });
+  }
+  // Phones: the share sheet takes the image, the text, the hashtag and the link in one go.
+  // Elsewhere: copy the image and open X's post screen, which cannot attach a picture by itself.
+  function shareToX() {
+    if (!lastResult) return;
+    cardReady().then(function () {
+      var canvas = drawCard();
+      canvas.toBlob(function (blob) {
+        var file = null;
+        try { file = blob ? new File([blob], 'twinlane-result.png', { type: 'image/png' }) : null; } catch (e) {}
+        if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], text: shareText() }).catch(function (e) {
+            if (!e || e.name !== 'AbortError') shareFallback(canvas, blob);
+          });
+        } else {
+          shareFallback(canvas, blob);
+        }
+      }, 'image/png');
+    });
+  }
+  function shareFallback(canvas, blob) {
+    var copied = Promise.resolve(false);
+    try {
+      if (blob && navigator.clipboard && window.ClipboardItem) {
+        copied = navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(function () { return true; }, function () { return false; });
+      }
+    } catch (e) {}
+    copied.then(function (ok) {
+      showShot(canvas, ok
+        ? '画像をコピーしました。\nXの投稿画面で貼り付けてください。'
+        : '画像を長押しして保存し、\nXの投稿画面で添付してください。');
     });
   }
   saveBtn.addEventListener('click', openShot);
+  shareBtn.addEventListener('click', shareToX);
   closeImgBtn.addEventListener('click', function () { imgView.hidden = true; });
 
   /* ---------- update ---------- */
