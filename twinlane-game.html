@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ツインレーン</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="スマホで遊ぶ3D視点の4レーン避けゲーム。奥から迫ってくる壁を、画面の左右をおさえて2つのボールをレーン移動させてよけ続ける。コンボとギリギリ回避のボーナスでスコアを伸ばす。エンドレスランナー、レーンランナー、避けゲーに近い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<style>
+/* Layout: one full-height stage. The track is drawn in one-point perspective on a canvas (horizon high, balls near the bottom); HUD on canvas, overlays in HTML. */
+:root {
+  --bg: #12152f;
+  --glow: #3a3585;
+  --rail: #1a1e44;
+  --rail-2: #232963;
+  --rail-line: #4b55a8;
+  --fg: #eef0ff;
+  --muted: #9ea5d8;
+  --b1: #35e0c8;
+  --b2: #ffc83d;
+  --wall: #ff5f7a;
+  --wall-light: #ff9bad;
+  --wall-dark: #b92f52;
+  --veil: rgba(14, 16, 38, 0.8);
+  --display: "Dela Gothic One", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
+  --body: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  padding-block: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 16px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+body { display: flex; align-items: center; justify-content: center; }
+/* On tall phones the play area stops at 1.5 times its width, centered, so the track is not stretched out. */
+#stage { position: relative; width: 100%; height: 100%; max-height: 150vw; }
+canvas { display: block; width: 100%; height: 100%; }
+.overlay {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 24px 12px 80px; box-sizing: border-box;
+  text-align: center; background: var(--veil);
+}
+.overlay[hidden] { display: none !important; }
+/* 320x50 ad slot: pinned to the bottom of the home and result screens only, so it never shows while playing. */
+.adslot { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: 320px; max-width: 100%; height: 50px; overflow: hidden; }
+.overlay h1, .overlay h2 {
+  margin: 0; font-family: var(--display); font-weight: 400;
+  font-size: clamp(34px, 11vw, 52px); letter-spacing: 0.02em; text-wrap: balance;
+}
+.overlay .big {
+  font-family: var(--display); font-size: clamp(44px, 15vw, 72px); line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.overlay p { margin: 0; max-width: 20em; line-height: 1.7; color: var(--muted); font-weight: 500; text-wrap: balance; }
+.overlay .rule { display: flex; align-items: center; gap: 10px; color: var(--fg); font-weight: 700; }
+.dot { width: 18px; height: 18px; border-radius: 50%; flex: none; }
+.dot.b1 { background: var(--b1); box-shadow: 0 0 12px var(--b1); }
+.dot.b2 { background: var(--b2); box-shadow: 0 0 12px var(--b2); }
+.rules { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.badge { color: var(--b2); font-weight: 700; font-size: 18px; }
+.bestline { color: var(--b2) !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; }
+.stats { display: flex; gap: 28px; margin: 4px 0 8px; }
+.stats div { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.stats dt { font-size: 13px; color: var(--muted); font-weight: 500; }
+.stats dd { margin: 0; font-family: var(--display); font-size: 26px; font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+button.ghost { background: transparent; color: var(--fg); border: 2px solid var(--rail-line); font-size: 17px; padding: 10px 32px; min-height: 46px; }
+button {
+  font: inherit; font-weight: 700; font-size: 20px; color: #1a1020;
+  background: var(--b2); border: 0; border-radius: 999px;
+  padding: 14px 40px; min-height: 52px; cursor: pointer;
+}
+button:disabled { opacity: 0.4; cursor: default; }
+button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+#imgView { background: var(--bg); }
+#shotImg { display: block; max-width: min(72vw, 320px); max-height: 58%; width: auto; height: auto; border-radius: 12px; border: 2px solid var(--rail-line); -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+#snd {
+  position: absolute; top: 10px; right: 0; z-index: 2;
+  width: 44px; height: 44px; min-height: 0; padding: 0; font-size: 18px;
+  background: transparent; color: var(--muted); border: 2px solid var(--rail-line);
+}
+</style>
+<style>
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" aria-label="ツインレーンのゲーム画面"></canvas>
+  <button id="snd" type="button" aria-label="効果音のオンとオフ">♪</button>
+  <section id="home" class="overlay" aria-label="ホーム">
+    <h1>ツインレーン</h1>
+    <p>奥から迫る壁を、2つのボールでよけ続けよう。</p>
+    <div class="rules">
+      <div class="rule"><span class="dot b1"></span>左をおさえる → 左のボールが左へ</div>
+      <div class="rule"><span class="dot b2"></span>右をおさえる → 右のボールが右へ</div>
+    </div>
+    <p>離すと元のレーンに戻ります。ふさがれた方へは動かないこと。</p>
+    <p id="homeBest" class="bestline"></p>
+    <button id="go" type="button">スタート</button>
+    <div class="adslot">
+      <!--  ad tags Size: 320x50 ZoneId:90075137-->
+      <script type="text/javascript" src="https://js.waqool.com/t/075/137/a90075137.js"></script>
+    </div>
+  </section>
+  <section id="result" class="overlay" aria-label="結果" hidden>
+    <h2>ゲームオーバー</h2>
+    <div class="big" id="rScore">0</div>
+    <p id="rBest"></p>
+    <dl class="stats">
+      <div><dt>最大コンボ</dt><dd id="rCombo">0</dd></div>
+      <div><dt>通過した壁</dt><dd id="rRows">0</dd></div>
+    </dl>
+    <div class="actions">
+      <button id="retry" type="button">もう一度</button>
+      <button id="saveImg" type="button" class="ghost">画像で保存</button>
+      <button id="toHome" type="button" class="ghost">ホームへ</button>
+    </div>
+    <div class="adslot">
+      <!--  ad tags Size: 320x50 ZoneId:90075137-->
+      <script type="text/javascript" src="https://js.waqool.com/t/075/137/a90075137.js"></script>
+    </div>
+  </section>
+  <section id="imgView" class="overlay" aria-label="結果画像" hidden>
+    <img id="shotImg" alt="ゲーム結果の画像">
+    <p>画像を長押しして保存してください。<br>(PCは右クリック)</p>
+    <button id="closeImg" type="button" class="ghost">閉じる</button>
+  </section>
+</div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var home = document.getElementById('home');
+  var resultEl = document.getElementById('result');
+  var goBtn = document.getElementById('go');
+  var retryBtn = document.getElementById('retry');
+  var homeBtn = document.getElementById('toHome');
+  var imgView = document.getElementById('imgView');
+  var saveBtn = document.getElementById('saveImg');
+  var closeImgBtn = document.getElementById('closeImg');
+  var sndBtn = document.getElementById('snd');
+
+  var cs = getComputedStyle(document.documentElement);
+  function tok(n) { return cs.getPropertyValue(n).trim(); }
+  var C = {
+    bg: tok('--bg'), glow: tok('--glow'), rail: tok('--rail'), rail2: tok('--rail-2'), railLine: tok('--rail-line'),
+    fg: tok('--fg'), muted: tok('--muted'), b1: tok('--b1'), b2: tok('--b2'),
+    wall: tok('--wall'), wallLight: tok('--wall-light'), wallDark: tok('--wall-dark')
+  };
+  var FONT = '"Dela Gothic One", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
+
+  /* ---------- world constants (units = one lane width) ---------- */
+  var CAM_D = 12;         // camera distance behind the ball plane (farther = flatter, lower look-down angle)
+  var CAM_H = 2.6;       // camera height: low, so the view runs nearly parallel to the track
+  var ZFAR = 36;          // where walls appear
+  var BALL_R = 0.36;
+  var THICK = 0.1;        // wall depth (thin slab)
+  var HGT = 1.0;          // wall height
+  var CAM_SWAY = 0.35;
+
+  /* ---------- sizing / projection ---------- */
+  var W = 0, H = 0, dpr = 1, fieldW = 0, laneW = 1, hY = 0, gy0 = 0, camShift = 0;
+  function resize() {
+    var r = stage.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = r.width; H = r.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fieldW = Math.min(W, H * 0.8, 680); laneW = fieldW / 4;
+    gy0 = H * 0.88; hY = H * 0.12;   // horizon near the top, so the sky stays short
+  }
+  resize();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+  window.addEventListener('resize', resize);
+  function kOf(z) { return CAM_D / (CAM_D + z); }
+  function gY(k) { return hY + (gy0 - hY) * k; }
+  function sx(xu, k) { return W / 2 + (xu - camShift) * laneW * k; }
+  function ballPos(p) { return { x: sx(p - 1.5, 1), y: gy0 - BALL_R * laneW }; }
+
+  /* ---------- storage ---------- */
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('twinlane-best') || '0', 10) || 0; } catch (e) {}
+  function saveBest() { try { localStorage.setItem('twinlane-best', String(best)); } catch (e) {} }
+
+  /* ---------- audio ---------- */
+  var ac = null, muted = false;
+  function ensureAudio() {
+    if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+    if (ac && ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
+  }
+  // The only sound in the game: a short swish when a ball slides to another lane.
+  var noiseBuf = null;
+  function slideSound(pan, outward) {
+    if (!ac || muted) return;
+    try {
+      var now = ac.currentTime, d = 0.14;
+      if (!noiseBuf) {
+        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.2), ac.sampleRate);
+        var ch = noiseBuf.getChannelData(0);
+        for (var i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+      }
+      var src = ac.createBufferSource(); src.buffer = noiseBuf;
+      var f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.2;
+      f.frequency.setValueAtTime(outward ? 700 : 1800, now);
+      f.frequency.exponentialRampToValueAtTime(outward ? 1800 : 700, now + d);
+      var g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+      src.connect(f); f.connect(g);
+      if (ac.createStereoPanner) {
+        var pn = ac.createStereoPanner(); pn.pan.value = pan;
+        g.connect(pn); pn.connect(ac.destination);
+      } else { g.connect(ac.destination); }
+      src.start(now); src.stop(now + d + 0.02);
+    } catch (e) {}
+  }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  sndBtn.addEventListener('click', function () {
+    muted = !muted; sndBtn.textContent = muted ? '×' : '♪'; ensureAudio();
+  });
+
+  /* ---------- game state ---------- */
+  var state = 'ready';
+  var walls = [], parts = [];
+  var t = 0, dist = 0, score = 0, combo = 0, speed = 5, sinceSpawn = 0;
+  var shake = 0, flash = 0, banner = null, comboPop = 0, passedRows = 0;
+  var balls = [
+    { home: 1, alt: 0, p: 1, target: 1, color: 'b1', changedAt: -9 },
+    { home: 2, alt: 3, p: 2, target: 2, color: 'b2', changedAt: -9 }
+  ];
+
+  var held = {};   // pointerId -> 'L' | 'R'
+  var keys = { L: false, R: false };
+  function sideHeld(s) {
+    if (keys[s]) return true;
+    for (var k in held) { if (held[k] === s) return true; }
+    return false;
+  }
+  function sideOf(x) { return x < window.innerWidth / 2 ? 'L' : 'R'; }
+
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target.closest && e.target.closest('button')) return;
+    ensureAudio();
+    if (state !== 'playing') return;
+    held[e.pointerId] = sideOf(e.clientX);
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('pointermove', function (e) {
+    if (held[e.pointerId]) held[e.pointerId] = sideOf(e.clientX);
+  });
+  function release(e) { delete held[e.pointerId]; }
+  document.addEventListener('pointerup', release);
+  document.addEventListener('pointercancel', release);
+  document.addEventListener('contextmenu', function (e) { if (e.target.id !== 'shotImg') e.preventDefault(); });
+  window.addEventListener('blur', function () { held = {}; keys.L = keys.R = false; });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.L = true; e.preventDefault(); }
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.R = true; e.preventDefault(); }
+    else if ((e.code === 'Space' || e.code === 'Enter') && !(e.target && e.target.closest && e.target.closest('button')) && imgView.hidden &&
+             ((state === 'ready' && !home.hidden) || (state === 'over' && !resultEl.hidden && !retryBtn.disabled))) { e.preventDefault(); start(); }
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.L = false;
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.R = false;
+  });
+
+  /* ---------- helpers ---------- */
+  function burst(x, y, color, n, sp) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, s = sp * (0.35 + Math.random() * 0.65);
+      parts.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - sp * 0.2,
+        life: 0.5 + Math.random() * 0.4, max: 0.9, size: 2 + Math.random() * 3.5, color: color });
+    }
+  }
+  function say(text, color) { banner = { text: text, color: color || C.fg, life: 0.9, max: 0.9 }; }
+  function mult() { return Math.min(1 + Math.floor(combo / 10), 6); }
+
+  var runs = [0, 0, 0, 0];   // how many rows in a row each lane has been blocked
+  var MAX_RUN = 2;           // a lane is never blocked more than this many rows in a row
+  var REPEAT_DROP = 0.6;     // chance to drop a wall that would repeat the previous row's lane
+
+  function spawnRow(z) {
+    var mask, tries = 0, any;
+    do {
+      var a = Math.random(), b = Math.random();
+      var m = [false, false, false, false];
+      // left pair: lane 0 / lane 1 (B1 home). Right pair: lane 2 (B2 home) / lane 3.
+      if (a < 0.25) m[1] = true; else if (a < 0.55) m[0] = true;
+      if (b < 0.25) m[2] = true; else if (b < 0.55) m[3] = true;
+      for (var ln = 0; ln < 4; ln++) {
+        if (m[ln] && runs[ln] > 0 && (runs[ln] >= MAX_RUN || Math.random() < REPEAT_DROP)) m[ln] = false;
+      }
+      mask = m; tries++;
+      any = m[0] || m[1] || m[2] || m[3];
+    } while (!any && tries < 10);
+    if (!any) {
+      // fall back to a lane that was free in the previous row
+      for (var f = 0; f < 4; f++) { if (runs[f] === 0) { mask[f] = true; break; } }
+    }
+    for (var r2 = 0; r2 < 4; r2++) runs[r2] = mask[r2] ? runs[r2] + 1 : 0;
+    walls.push({ z: z, mask: mask, passed: false });
+  }
+
+  function start() {
+    walls = []; parts = []; held = {};
+    t = 0; dist = 0; score = 0; combo = 0; speed = 5; shake = 0; flash = 0; banner = null; comboPop = 0;
+    var lastZ = 12;
+    runs = [0, 0, 0, 0];
+    for (var z = 12; z < ZFAR; z += 4.7) { spawnRow(z); lastZ = z; }
+    sinceSpawn = ZFAR - lastZ;
+    for (var i = 0; i < 2; i++) { balls[i].p = balls[i].home; balls[i].target = balls[i].home; balls[i].lastTarget = balls[i].home; balls[i].changedAt = -9; }
+    home.hidden = true; resultEl.hidden = true; passedRows = 0;
+    state = 'playing';
+    ensureAudio();
+  }
+  function updateHomeBest() {
+    document.getElementById('homeBest').textContent = best > 0 ? 'ベスト ' + best.toLocaleString('ja-JP') : 'まだ記録がありません';
+  }
+  function goHome() {
+    resultEl.hidden = true; home.hidden = false;
+    state = 'ready';
+    walls = []; parts = []; held = {};
+    score = 0; combo = 0; shake = 0; flash = 0; banner = null;
+    for (var i = 0; i < 2; i++) { balls[i].p = balls[i].home; balls[i].target = balls[i].home; balls[i].lastTarget = balls[i].home; }
+    updateHomeBest();
+  }
+  goBtn.addEventListener('click', start);
+  retryBtn.addEventListener('click', start);
+  homeBtn.addEventListener('click', goHome);
+  updateHomeBest();
+
+  function die(hitBall) {
+    state = 'over';
+    var bp = ballPos(hitBall.p);
+    burst(bp.x, bp.y, C[hitBall.color], 40, 380);
+    burst(bp.x, bp.y, C.wall, 24, 300);
+    shake = 1; flash = 0.6;
+    buzz(80);
+    var isBest = score > best;
+    if (isBest) { best = score; saveBest(); }
+    setTimeout(function () { showResult(isBest); }, 650);
+  }
+
+  function showResult(isBest) {
+    document.getElementById('rScore').textContent = score.toLocaleString('ja-JP');
+    lastResult = { score: score, best: best, isBest: isBest && score > 0, combo: combo, rows: passedRows };
+    document.getElementById('rCombo').textContent = combo;
+    document.getElementById('rRows').textContent = passedRows;
+    var bestEl = document.getElementById('rBest');
+    bestEl.textContent = '';
+    if (isBest && score > 0) {
+      var s = document.createElement('span'); s.className = 'badge'; s.textContent = 'ベスト更新!';
+      bestEl.appendChild(s);
+    } else {
+      bestEl.textContent = 'ベスト ' + best.toLocaleString('ja-JP');
+    }
+    resultEl.hidden = false;
+    retryBtn.disabled = true; homeBtn.disabled = true;
+    setTimeout(function () { retryBtn.disabled = false; homeBtn.disabled = false; }, 450);
+  }
+
+  /* ---------- save the result as an image ---------- */
+  var lastResult = null;
+  function drawCard() {
+    var cw = 720, ch = 960, c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    var g = c.getContext('2d');
+    var bg = g.createLinearGradient(0, 0, 0, ch);
+    bg.addColorStop(0, C.glow); bg.addColorStop(0.5, C.bg); bg.addColorStop(1, C.bg);
+    g.fillStyle = bg; g.fillRect(0, 0, cw, ch);
+
+    // a small scene at the bottom: four lanes, two balls, two walls
+    var lw = 120, lx = (cw - lw * 4) / 2, ly = 640, i;
+    for (i = 0; i < 4; i++) { g.fillStyle = i % 2 ? C.rail : C.rail2; g.fillRect(lx + i * lw, ly, lw, ch - ly); }
+    g.fillStyle = C.wallLight; g.fillRect(lx + 6, ly + 40, lw - 12, 14); g.fillRect(lx + 3 * lw + 6, ly + 40, lw - 12, 14);
+    g.fillStyle = C.wall; g.fillRect(lx + 6, ly + 54, lw - 12, 70); g.fillRect(lx + 3 * lw + 6, ly + 54, lw - 12, 70);
+    var bx = [lx + 1.5 * lw, lx + 2.5 * lw], bc = [C.b1, C.b2];
+    for (i = 0; i < 2; i++) {
+      g.shadowColor = bc[i]; g.shadowBlur = 28; g.fillStyle = bc[i];
+      g.beginPath(); g.arc(bx[i], ly + 210, 44, 0, Math.PI * 2); g.fill();
+      g.shadowBlur = 0;
+    }
+
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillStyle = C.fg; g.font = '400 60px ' + FONT;
+    g.fillText('ツインレーン', cw / 2, 120);
+    g.fillStyle = C.muted; g.font = '400 28px ' + FONT;
+    g.fillText('SCORE', cw / 2, 235);
+    g.fillStyle = C.fg; g.font = '400 168px ' + FONT;
+    g.fillText(lastResult.score.toLocaleString('ja-JP'), cw / 2, 395);
+    g.font = '400 34px ' + FONT;
+    g.fillStyle = lastResult.isBest ? C.b2 : C.muted;
+    g.fillText(lastResult.isBest ? 'ベスト更新!' : 'ベスト ' + lastResult.best.toLocaleString('ja-JP'), cw / 2, 460);
+
+    var cols = [['最大コンボ', lastResult.combo], ['通過した壁', lastResult.rows]];
+    for (i = 0; i < 2; i++) {
+      var sx = cw / 2 + (i ? 150 : -150);
+      g.fillStyle = C.muted; g.font = '400 24px ' + FONT; g.fillText(cols[i][0], sx, 530);
+      g.fillStyle = C.fg; g.font = '400 48px ' + FONT; g.fillText(String(cols[i][1]), sx, 590);
+    }
+    g.fillStyle = C.muted; g.font = '400 22px ' + FONT;
+    g.fillText(new Date().toLocaleDateString('ja-JP'), cw / 2, ch - 24);
+    return c;
+  }
+  function openShot() {
+    if (!lastResult) return;
+    var ready = (document.fonts && document.fonts.load)
+      ? document.fonts.load('400 40px "Dela Gothic One"').catch(function () {})
+      : Promise.resolve();
+    ready.then(function () {
+      var url;
+      try { url = drawCard().toDataURL('image/png'); } catch (e) { return; }
+      document.getElementById('shotImg').src = url;
+      imgView.hidden = false;
+    });
+  }
+  saveBtn.addEventListener('click', openShot);
+  closeImgBtn.addEventListener('click', function () { imgView.hidden = true; });
+
+  /* ---------- update ---------- */
+  function update(dt) {
+    t += dt;
+    // speed rises with the score, easing toward 24 lanes per second
+    speed = 11 + 13 * (1 - Math.exp(-score / 4000));
+    var level = (speed - 11) / 13;
+    var gap = Math.max(0.32 * speed, 4.7 - 2.4 * level);
+    dist += speed * dt;
+
+    balls[0].target = sideHeld('L') ? balls[0].alt : balls[0].home;
+    balls[1].target = sideHeld('R') ? balls[1].alt : balls[1].home;
+    for (var i = 0; i < 2; i++) {
+      var b = balls[i];
+      if (b.lastTarget !== b.target) {
+        slideSound(i === 0 ? -0.5 : 0.5, b.target === b.alt);
+        b.changedAt = t; b.lastTarget = b.target;
+      }
+      b.p += (b.target - b.p) * (1 - Math.exp(-dt * 24));
+    }
+
+    sinceSpawn += speed * dt;
+    if (sinceSpawn >= gap) { sinceSpawn -= gap; spawnRow(ZFAR); }   // newest goes to the end of the array
+    var r = BALL_R * 0.86;
+    for (var k = walls.length - 1; k >= 0; k--) {
+      var w = walls[k];
+      w.z -= speed * dt;
+      // collision (top-down: x in lane units, z ahead of the ball plane)
+      if (w.z < r && w.z + THICK > -r) {
+        for (var bi = 0; bi < 2; bi++) {
+          var bb = balls[bi], cx = bb.p - 1.5;
+          for (var ln = 0; ln < 4; ln++) {
+            if (!w.mask[ln]) continue;
+            var x0 = ln - 2 + 0.06, x1 = ln - 2 + 0.94;
+            var nx = Math.max(x0, Math.min(cx, x1));
+            var nz = Math.max(w.z, Math.min(0, w.z + THICK));
+            var dx = cx - nx, dz = 0 - nz;
+            if (dx * dx + dz * dz < r * r) { die(bb); return; }
+          }
+        }
+      }
+      // passed
+      if (!w.passed && w.z + THICK < -r) {
+        w.passed = true; passedRows++;
+        var need = false, near = false;
+        for (var j = 0; j < 2; j++) {
+          var ba = balls[j];
+          if (w.mask[ba.home] && ba.target === ba.alt) {
+            need = true;
+            if (t - ba.changedAt < 0.38) near = true;
+            var bp = ballPos(ba.p);
+            burst(bp.x, bp.y, C[ba.color], near ? 8 : 5, 120);
+          }
+        }
+        combo += need ? 1 : 0;
+        var m = mult();
+        var pts = (need ? 20 : 10) * m;
+        if (near) { pts += 50 * m; say('ギリギリ +' + (50 * m), C.b2); buzz(15); }
+        score += pts;
+        if (need) {
+          comboPop = 1;
+          if (combo % 10 === 0) { say('COMBO ' + combo, C.b1); buzz(25); }
+        }
+      }
+      if (w.z + THICK < -2.2) walls.splice(k, 1);
+    }
+  }
+
+  /* ---------- draw ---------- */
+  function poly(a) {
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]);
+    for (var i = 2; i < a.length; i += 2) ctx.lineTo(a[i], a[i + 1]);
+    ctx.closePath();
+  }
+
+  function drawWall(w) {
+    if (CAM_D + w.z < 0.8) return;
+    var kf = kOf(w.z), kb = kOf(w.z + THICK);
+    var yBf = gY(kf), yTf = yBf - HGT * laneW * kf;
+    var yBb = gY(kb), yTb = yBb - HGT * laneW * kb;
+    ctx.globalAlpha = Math.max(0, Math.min(1, (ZFAR - w.z) / 5));
+    for (var ln = 0; ln < 4; ln++) {
+      if (!w.mask[ln]) continue;
+      var x0 = ln - 2 + 0.06, x1 = ln - 2 + 0.94;
+      var xLf = sx(x0, kf), xRf = sx(x1, kf), xLb = sx(x0, kb), xRb = sx(x1, kb);
+      if (x0 > camShift && !(ln > 0 && w.mask[ln - 1])) {
+        ctx.fillStyle = C.wallDark; poly([xLf, yTf, xLf, yBf, xLb, yBb, xLb, yTb]); ctx.fill();
+      }
+      if (x1 < camShift && !(ln < 3 && w.mask[ln + 1])) {
+        ctx.fillStyle = C.wallDark; poly([xRf, yTf, xRf, yBf, xRb, yBb, xRb, yTb]); ctx.fill();
+      }
+      ctx.fillStyle = C.wallLight; poly([xLf, yTf, xRf, yTf, xRb, yTb, xLb, yTb]); ctx.fill();
+      ctx.fillStyle = C.wall; poly([xLf, yTf, xRf, yTf, xRf, yBf, xLf, yBf]); ctx.fill();
+      var fh = yBf - yTf;
+      ctx.fillStyle = 'rgba(80, 10, 40, 0.38)';
+      poly([xLf, yTf + fh * 0.58, xRf, yTf + fh * 0.58, xRf, yBf - fh * 0.08, xLf, yBf - fh * 0.08]); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw() {
+    ctx.save();
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 14, (Math.random() - 0.5) * shake * 14);
+
+    // sky and outer ground
+    var sky = ctx.createLinearGradient(0, 0, 0, hY);
+    sky.addColorStop(0, C.bg); sky.addColorStop(1, C.glow);
+    ctx.fillStyle = sky; ctx.fillRect(-30, -30, W + 60, hY + 30);
+    var out = ctx.createLinearGradient(0, hY, 0, H);
+    out.addColorStop(0, C.glow); out.addColorStop(0.5, C.bg);
+    ctx.fillStyle = out; ctx.fillRect(-30, hY, W + 60, H - hY + 30);
+
+    // lanes
+    var zEnd = ZFAR + 24, kF = kOf(zEnd), kN = 2.6;
+    var gA = ctx.createLinearGradient(0, hY, 0, H), gB = ctx.createLinearGradient(0, hY, 0, H);
+    gA.addColorStop(0, C.glow); gA.addColorStop(0.7, C.rail);
+    gB.addColorStop(0, C.glow); gB.addColorStop(0.7, C.rail2);
+    for (var i = 0; i < 4; i++) {
+      ctx.fillStyle = i % 2 ? gA : gB;
+      poly([sx(i - 2, kF), gY(kF), sx(i - 1, kF), gY(kF), sx(i - 1, kN), gY(kN), sx(i - 2, kN), gY(kN)]);
+      ctx.fill();
+    }
+
+    // cross bars (speed cue)
+    var S = 2.5, off = dist % S;
+    ctx.strokeStyle = C.railLine;
+    for (var z = -off - S; z < zEnd; z += S) {
+      if (z < -3) continue;
+      var kz = kOf(z);
+      ctx.globalAlpha = Math.max(0, 0.75 * (1 - z / zEnd));
+      ctx.lineWidth = Math.max(1, 3 * kz);
+      ctx.beginPath(); ctx.moveTo(sx(-2, kz), gY(kz)); ctx.lineTo(sx(2, kz), gY(kz)); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // lane dividers
+    ctx.lineWidth = 2;
+    for (var l = 0; l < 5; l++) {
+      var lx = l - 2;
+      if (l === 0 || l === 4) {
+        ctx.strokeStyle = C.railLine; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(sx(lx, kF), gY(kF)); ctx.lineTo(sx(lx, kN), gY(kN)); ctx.stroke();
+      } else {
+        ctx.strokeStyle = C.railLine; ctx.lineWidth = 2;
+        var o2 = dist % 2;
+        for (var s = -o2 - 2; s < zEnd; s += 2) {
+          var za = Math.max(s, -3), zb = s + 1;
+          if (zb <= za) continue;
+          var ka = kOf(za), kb2 = kOf(zb);
+          ctx.globalAlpha = Math.max(0, 1 - s / zEnd);
+          ctx.beginPath(); ctx.moveTo(sx(lx, ka), gY(ka)); ctx.lineTo(sx(lx, kb2), gY(kb2)); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // ground markers for each ball's other lane
+    var br = BALL_R * laneW;
+    for (var bi = 0; bi < 2; bi++) {
+      var b = balls[bi];
+      var other = b.target === b.home ? b.alt : b.home;
+      ctx.strokeStyle = C[b.color]; ctx.globalAlpha = 0.45; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(sx(other - 1.5, 1), gy0, br * 1.25, br * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // walls: farthest first, but draw the ones already behind the ball plane after the balls
+    var behind = [];
+    for (var wi = walls.length - 1; wi >= 0; wi--) {
+      if (walls[wi].z + THICK < 0) behind.push(walls[wi]); else drawWall(walls[wi]);
+    }
+
+    // balls
+    for (var bj = 0; bj < 2; bj++) {
+      var bl = balls[bj], col = C[bl.color], bp = ballPos(bl.p);
+      if (state === 'over' && shake > 0.5) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath(); ctx.ellipse(bp.x, gy0, br * 0.95, br * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowColor = col; ctx.shadowBlur = 22; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, br, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      var gr = ctx.createRadialGradient(bp.x - br * 0.35, bp.y - br * 0.4, br * 0.08, bp.x, bp.y, br);
+      gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.35, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.38)');
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, br, 0, Math.PI * 2); ctx.fill();
+    }
+    for (var q2 = behind.length - 1; q2 >= 0; q2--) drawWall(behind[q2]);
+
+    // particles
+    for (var p = 0; p < parts.length; p++) {
+      var q = parts[p];
+      ctx.globalAlpha = Math.max(0, q.life / q.max);
+      ctx.fillStyle = q.color;
+      ctx.beginPath(); ctx.arc(q.x, q.y, q.size, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // HUD: small and quiet, kept at the top edge so it stays out of the way
+    if (state !== 'ready') {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      var fs = Math.min(28, fieldW * 0.065);
+      var hy = fs + 10;
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = C.fg; ctx.font = '400 ' + fs + 'px ' + FONT;
+      ctx.fillText(score.toLocaleString('ja-JP'), W / 2, hy);
+      var sm = Math.min(13, fieldW * 0.032);
+      ctx.font = '400 ' + sm + 'px ' + FONT; ctx.fillStyle = C.muted;
+      if (combo > 0) {
+        hy += sm + 6;
+        ctx.globalAlpha = 0.5;
+        ctx.fillText('COMBO ' + combo + (mult() > 1 ? ' ×' + mult() : ''), W / 2, hy);
+      }
+      if (banner) {
+        hy += sm + 6;
+        ctx.globalAlpha = Math.min(1, (banner.life / banner.max) * 1.6) * 0.5;
+        ctx.fillText(banner.text, W / 2, hy);
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
+    if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + flash + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+
+  /* ---------- loop ---------- */
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    if (state === 'playing') {
+      // small steps so a fast wall can never skip past a ball between frames
+      var steps = Math.ceil(dt / 0.016);
+      for (var si = 0; si < steps && state === 'playing'; si++) update(dt / steps);
+    }
+    else if (state === 'ready') { dist += 3 * dt; }
+    else { dist += 0.5 * dt; }
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var q = parts[i];
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 700 * dt; q.life -= dt;
+      if (q.life <= 0) parts.splice(i, 1);
+    }
+    var target = ((balls[0].p + balls[1].p) / 2 - 1.5) * CAM_SWAY;
+    camShift += (target - camShift) * (1 - Math.exp(-dt * 10));
+    shake = Math.max(0, shake - dt * 2.2);
+    flash = Math.max(0, flash - dt * 2.5);
+    comboPop = Math.max(0, comboPop - dt * 5);
+    if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
